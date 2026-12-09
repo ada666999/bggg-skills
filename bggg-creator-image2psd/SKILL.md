@@ -3,13 +3,13 @@ name: bggg-creator-image2psd
 description: >
   把一张或多张图片整理成 PSD 图层文件的创作与转换 skill。当用户需要 image2psd、图片转 PSD、
   多张图片拼成 PSD、海报/设计稿拆成多个图层、白底转透明、颜色聚类拆层、把 Codex/AI 生图结果拆成元素图再合成 PSD、
-  或希望输出 layered PSD、可在 Photoshop/Photopea 中编辑的分层栅格文件时，应该使用此 skill。
+  或希望输出 layered PSD、可修改文字的 Photoshop 原生文字图层或分层文件时，应该使用此 skill。
   在 Codex 中使用时，默认结合 imagegen skill：先用 Codex 视觉/生图能力理解、补齐或重建元素，再用本 skill 的脚本落地 PSD。
 ---
 
 # BGGG Creator Image2PSD
 
-用这个 skill 把图片资产组织成可编辑的 PSD 栅格图层。核心脚本是 `scripts/image2psd.py`，它不依赖 Photoshop 或 ImageMagick，能独立写出带图层名、透明通道和合成预览的 PSD。
+用这个 skill 把图片资产和可修改的文案组织成 PSD 图层。核心脚本是 `scripts/image2psd.py`，它不依赖 Photoshop 或 ImageMagick，能独立写出带图层名、透明通道和合成预览的 PSD。
 
 ## Codex 适配默认策略
 
@@ -17,7 +17,7 @@ description: >
 
 - 先用 Codex 的视觉理解能力判断图层结构、主体/背景/文字/装饰的边界、以及哪些区域需要重建背景。
 - 如果用户要求从描述生成、补齐缺失元素、移除对象后补背景、或拆出更干净的独立商品/主体图，优先使用 `imagegen` skill 的内置生图/编辑能力生成项目内资产，再交给本 skill 组装 PSD。
-- 如果用户明确要求“不改变相对位置”“直接在 Photoshop 拼接”，优先保留原图像素：每个图层输出为同尺寸全画布透明 PNG，只改变 alpha，不重绘内容。只有背景擦除/补洞可使用 inpaint 或 imagegen 辅助。
+- 如果用户明确要求“不改变相对位置”“直接在 Photoshop 拼接”，优先保留原图像素：每个图像元素输出为同尺寸全画布透明 PNG，只改变 alpha，不重绘内容。只有背景擦除/补洞可使用 inpaint 或 imagegen 辅助。
 - 不要把 imagegen 的默认输出留在 `$CODEX_HOME`。项目要用的图片必须复制到本 skill 的项目目录。
 
 ## 项目目录约定
@@ -46,9 +46,13 @@ bggg-creator-image2psd/
 - `psd_full_canvas_layers/` 保存 Photoshop 可直接按原位叠放的全画布 PNG 图层。
 - `process_notes.md` 记录图层划分、是否使用 imagegen、验证结果和已知限制。
 
+## 可编辑文字
+
+从平面图识别出的标题、正文、数字及可辨认的包装字，默认使用原生 T 图层。对照原图校正文案并清除底层原字。优先匹配本机已安装的原字体，未知或缺字时自动使用覆盖该行的本机字体。保持文字的原位、颜色及遮挡关系。使用 [文字识别、字体回退与导出说明](references/editable-type.md) 生成并验证。
+
 ## 快速制作与图层验收
 
-- 对已有原图、主体边界清楚的单张海报，以 2–3 分钟为制作目标。沿用原始尺寸和位置，从原图提取商品、包装字、标题和标识。复用已有蒙版和图层素材，仅补绘移开前景后露出的缺失背景。遇到细发丝、半透明边缘或复杂遮挡，优先保住细节，说明额外耗时。
+- 对已有原图、主体边界清楚的单张海报，以 2–3 分钟为制作目标。沿用原始尺寸和位置，从原图提取商品和图形，将可辨认的文字排成原生文字层。复用已有蒙版和图层素材，仅补绘移开前景后露出的缺失背景。遇到细发丝、半透明边缘或复杂遮挡，优先保住细节，说明额外耗时。
 - 先在原图上找交叠处，按实际遮挡关系把 manifest 从底到顶排列。例如台面在接触阴影下面，阴影在商品下面，挡住商品的花瓣在商品上面。若原图有文字被主体遮住，文字也要放在主体下面。
 - 导出后重新打开交付的 **PSD 文件**。优先用 PhotoCraft；用户指定软件时用指定软件。核对图层面板从上到下与 manifest 相反，放大检查关键交叠处、商品边缘和小字，并与原图对照。切换主产品层可检查底图是否残留重复产品，完成后恢复可见。合成预览可能在图层倒置时仍然正确。
 - 发现顺序错误时复用素材修正导出，重新打开新文件并通过同一检查；发现画面有误时只返修对应图层。交付说明写明实际使用的软件和检查结果。无法使用图层编辑器时，用独立 PSD 读取器检查真实图层和合成效果，并注明软件内验收尚未完成。
@@ -155,7 +159,7 @@ python3 bggg-creator-image2psd/scripts/image2psd.py split-colors poster.png \
 图层字段要点：
 
 - `file`/`path`/`src`: 图片路径，manifest 相对路径从 manifest 所在目录解析。
-- `type: "text"`: 用 PIL 渲染成独立栅格文字层，不是 Photoshop 可编辑文字对象。
+- `type: "text"`: 输出可编辑 PSD 文字层，保留字号、颜色、字体和文字内容。
 - `x`, `y`: 图片或文字层左上角偏移。
 - `fit`: `none`、`contain`、`cover`、`stretch`。
 - `remove_background`: `none`、`white`、`white-preserve`、`corner`、`color`。

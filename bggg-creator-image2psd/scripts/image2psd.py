@@ -2,7 +2,7 @@
 """Build layered PSD files from image elements or color-split a flat image.
 
 This script intentionally avoids Photoshop and ImageMagick. It writes a basic
-8-bit RGB PSD with raster layers, layer names, alpha channels, and a flattened
+8-bit RGB PSD with image and editable type layers, alpha channels, and a flattened
 composite preview. The resulting PSD opens in Photoshop, Photopea, Affinity,
 and most PSD readers that support normal raster layers.
 """
@@ -14,6 +14,8 @@ import json
 import math
 import re
 import struct
+import subprocess
+import tempfile
 import sys
 import zipfile
 from dataclasses import dataclass
@@ -42,6 +44,7 @@ class Layer:
     image: Image.Image
     blend_mode: str = "normal"
     opacity: float = 1.0
+    type_data: dict[str, Any] | None = None
 
 
 def fail(message: str) -> None:
@@ -306,29 +309,6 @@ def parse_canvas(text: str | None) -> tuple[int, int] | None:
     return int(match.group(1)), int(match.group(2))
 
 
-def common_font_path() -> str | None:
-    candidates = [
-        "/System/Library/Fonts/Supplemental/Arial.ttf",
-        "/System/Library/Fonts/Supplemental/Helvetica.ttf",
-        "/System/Library/Fonts/PingFang.ttc",
-        "/Library/Fonts/Arial.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ]
-    for item in candidates:
-        if Path(item).exists():
-            return item
-    return None
-
-
-def load_font(font_path: Path | None, size: int) -> ImageFont.ImageFont:
-    if font_path and font_path.exists():
-        return ImageFont.truetype(str(font_path), size)
-    fallback = common_font_path()
-    if fallback:
-        return ImageFont.truetype(fallback, size)
-    return ImageFont.load_default()
-
-
 def text_width(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont) -> int:
     box = draw.textbbox((0, 0), text, font=font)
     return box[2] - box[0]
@@ -366,10 +346,11 @@ def wrap_text(text: str, font: ImageFont.ImageFont, max_width: int | None) -> li
     return lines
 
 
-def render_text_layer(spec: dict[str, Any], canvas: tuple[int, int], base_dir: Path) -> Image.Image:
+def render_text_layer(spec: dict[str, Any], canvas: tuple[int, int], base_dir: Path) -> tuple[Image.Image, dict[str, Any]]:
+    from local_type import resolve_font
     text = str(spec.get("text", ""))
     font_size = int(spec.get("font_size", spec.get("size", 48)))
-    font = load_font(resolve_path(base_dir, spec.get("font_path") or spec.get("font")), font_size)
+    font, ps_name = resolve_font(text, spec, base_dir, font_size)
     fill = parse_color(spec.get("color", "#000000"), (0, 0, 0))
     alpha = int(max(0.0, min(1.0, float(spec.get("opacity", 1.0)))) * 255)
     x = int(spec.get("x", 0))
@@ -383,6 +364,23 @@ def render_text_layer(spec: dict[str, Any], canvas: tuple[int, int], base_dir: P
     draw = ImageDraw.Draw(out)
     lines = wrap_text(text, font, max_width_int)
     line_height = max(1, round(font_size * line_spacing))
+    sx = sy = 1.0
+    baseline = y + font.getmetrics()[0]
+    anchor_x = x
+    if max_width_int and align in {"center", "right"}:
+        anchor_x += max_width_int / 2 if align == "center" else max_width_int
+    spans = spec.get("color_spans", [])
+    if spans and (lines != [text] or "".join(span["text"] for span in spans) != text):
+        fail("color_spans must reproduce the single line of text exactly")
+
+    def draw_line(surface, pos, line, anchor):
+        pen = ImageDraw.Draw(surface)
+        tx, ty = pos
+        for span in spans or [{"text": line}]:
+            color = parse_color(span.get("color"), fill)
+            pen.text((tx, ty), span["text"], font=font, anchor=anchor, fill=(*color, alpha))
+            tx += font.getlength(span["text"])
+
     for idx, line in enumerate(lines):
         tx = x
         if max_width_int and align in {"center", "right"}:
@@ -391,8 +389,39 @@ def render_text_layer(spec: dict[str, Any], canvas: tuple[int, int], base_dir: P
                 tx = x + (max_width_int - width) // 2
             elif align == "right":
                 tx = x + max_width_int - width
-        draw.text((tx, y + idx * line_height), line, font=font, fill=(*fill, alpha))
-    return out
+        draw_line(out, (tx, y + idx * line_height), line, "la")
+    if "ink_box" in spec:
+        if len(lines) != 1:
+            fail("ink_box requires a single line")
+        left, top, width, height = spec["ink_box"]
+        glyph = font.getbbox(text, anchor="ls")
+        if width <= 0 or height <= 0 or glyph[2] <= glyph[0] or glyph[3] <= glyph[1]:
+            fail("ink_box requires visible glyphs and positive dimensions")
+        stamp = Image.new("RGBA", (glyph[2]-glyph[0], glyph[3]-glyph[1]))
+        draw_line(stamp, (-glyph[0], -glyph[1]), text, "ls")
+        out = Image.new("RGBA", canvas)
+        out.paste(stamp.resize((width, height), Image.Resampling.LANCZOS), (left, top))
+        sx, sy = width/stamp.width, height/stamp.height
+        align = "left"
+        anchor_x, baseline = left-glyph[0]*sx, top-glyph[1]*sy
+    data = {"text": "\n".join(lines), "transform": [sx, 0, 0, sy, anchor_x, baseline],
+            "shapeType": "point", "antiAlias": "smooth",
+            "style": {"font": {"name": ps_name}, "fontSize": font_size,
+                      "fillColor": dict(zip(("r", "g", "b"), fill)),
+                      "autoLeading": False, "leading": line_height},
+            "paragraphStyle": {"justification": align}}
+    if spans:
+        data["styleRuns"] = []
+        for span in spans:
+            color = parse_color(span.get("color"), fill)
+            data["styleRuns"].append({"length": len(span["text"].encode("utf-16-le")) // 2,
+                                      "style": {**data["style"], "fillColor": dict(zip(("r", "g", "b"), color))}})
+    angle = float(spec.get("angle", 0))
+    if angle:
+        out = out.rotate(angle, resample=Image.Resampling.BICUBIC, center=(anchor_x, baseline))
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        data["transform"] = [sx*c, -sx*s, sy*s, sy*c, anchor_x, baseline]
+    return out, data
 
 
 def load_layer_from_spec(spec: dict[str, Any], canvas: tuple[int, int], base_dir: Path) -> Layer | None:
@@ -404,8 +433,8 @@ def load_layer_from_spec(spec: dict[str, Any], canvas: tuple[int, int], base_dir
     blend_mode = str(spec.get("blend_mode", spec.get("blend", "normal"))).lower()
 
     if layer_type == "text":
-        image = render_text_layer(spec, canvas, base_dir)
-        return Layer(name=name, image=apply_opacity(image, opacity), blend_mode=blend_mode, opacity=opacity)
+        image, data = render_text_layer(spec, canvas, base_dir)
+        return Layer(name=name, image=image, blend_mode=blend_mode, opacity=opacity, type_data=data)
 
     source = spec.get("file") or spec.get("path") or spec.get("src")
     path = resolve_path(base_dir, source)
@@ -461,7 +490,8 @@ def layer_resource_block(key: bytes, payload: bytes) -> bytes:
 
 
 def unicode_name_block(name: str) -> bytes:
-    payload = struct.pack(">I", len(name)) + name.encode("utf-16be")
+    encoded = name.encode("utf-16be")
+    payload = struct.pack(">I", len(encoded) // 2) + encoded
     return layer_resource_block(b"luni", payload)
 
 
@@ -688,7 +718,23 @@ def command_assemble(args: argparse.Namespace) -> None:
         save_layers_dir = Path(args.save_layers).expanduser().resolve() if args.save_layers else None
         zip_layers_path = Path(args.zip_layers).expanduser().resolve() if args.zip_layers else None
 
-    summary = write_psd(output, layers, composite_bg)
+    if any(layer.type_data for layer in layers):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+            raster = Path(tmp) / "cache.psd"
+            native = Path(tmp) / "type.psd"
+            summary = write_psd(raster, layers, composite_bg)
+            descriptors = [
+                {"name": l.name, "text": l.type_data, "opacity": l.opacity} if l.type_data else None
+                for l in layers if alpha_bbox(l.image)
+            ]
+            subprocess.run(["node", str(Path(__file__).with_name("write_type.cjs")), str(raster), str(native)],
+                           input=json.dumps(descriptors), text=True, check=True)
+            native.replace(output)
+            summary.update(output=str(output), bytes=output.stat().st_size,
+                           text_layer_count=sum(d is not None for d in descriptors))
+    else:
+        summary = write_psd(output, layers, composite_bg)
     preview.parent.mkdir(parents=True, exist_ok=True)
     composite_layers(layers, composite_bg).save(preview)
     summary["preview"] = str(preview)

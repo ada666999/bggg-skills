@@ -8,7 +8,7 @@ The bundled PSD writer is pure Python and does not require Photoshop, ImageMagic
 
 ## What It Does
 
-- Assemble multiple image or raster text layers into one PSD.
+- Assemble multiple image or editable type layers into one PSD.
 - Preserve layer names and alpha channels.
 - Export a flattened PNG preview.
 - Export full-canvas transparent PNG layers for manual Photoshop stacking at `(0, 0)`.
@@ -165,7 +165,7 @@ Generated project outputs are ignored by Git by default. Keep only `.gitkeep` in
 
 ## Notes
 
-- Text layers created by the manifest are raster layers, not editable Photoshop text objects.
+- Manifest text layers are native PSD type layers with local font fallback. Run `npm ci --prefix scripts --ignore-scripts` to install the type writer.
 - Semantic decomposition from a single flat image is inherently approximate. For exact editability, generate or provide separate source elements whenever possible.
 - If a user asks to preserve exact relative position, use full-canvas transparent PNG layers so Photoshop can stack every layer at `(0, 0)`.
 

@@ -77,7 +77,7 @@ This is useful for flat posters, scanned graphics, and rough first-pass editabil
 
 ## Text layers
 
-The manifest supports `type: "text"` to render text as an independent raster layer. The script deliberately does not create Photoshop editable text descriptors because those are fragile and require a much larger PSD implementation. If editable text is mandatory, use Photoshop scripting as an optional downstream step.
+Manifest text layers use a matching Pillow display cache and a native TySh descriptor. See [editable type](editable-type.md) for OCR and local font selection.
 
 ## Imagegen integration
 

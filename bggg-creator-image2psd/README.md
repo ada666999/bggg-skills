@@ -8,7 +8,7 @@
 
 ## 能做什么
 
-- 把多张图片或栅格文字层组装成 PSD。
+- 把多张图片或可编辑文字层组装成 PSD。
 - 保留图层名和透明通道。
 - 导出合成预览 PNG。
 - 导出全画布透明 PNG 图层，方便 Photoshop 直接按 `(0, 0)` 叠放。
@@ -165,7 +165,7 @@ bggg-creator-image2psd/projects/YYYYMMDD_slug/
 
 ## 注意事项
 
-- Manifest 创建的文字层是栅格图层，不是 Photoshop 可编辑文字对象。
+- Manifest 的 text 图层支持直接改字，并使用本机已安装字体。安装与 OCR 操作见 [可编辑文字](references/editable-type.md)。
 - 从单张平面图做语义拆层时，结果一定是近似的；如果要高度可编辑，最好提供或生成独立元素图。
 - 如果用户要求相对位置不变，优先输出全画布透明 PNG 图层，Photoshop 中每层放在 `(0, 0)` 即可对齐。
 
