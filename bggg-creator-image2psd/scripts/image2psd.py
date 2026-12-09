@@ -493,9 +493,8 @@ def write_psd(
     records: list[bytes] = []
     channel_data_blocks: list[bytes] = []
     layer_summaries: list[dict[str, Any]] = []
-    layers_top_to_bottom = list(reversed(layers_bottom_to_top))
-
-    for layer in layers_top_to_bottom:
+    # Photoshop reads PSD layer records from the bottom of the stack to the top.
+    for layer in layers_bottom_to_top:
         image = layer.image.convert("RGBA")
         bbox = alpha_bbox(image)
         if not bbox:
@@ -571,7 +570,6 @@ def write_psd(
         handle.write(layer_and_mask)
         handle.write(composite_data)
 
-    layer_summaries.reverse()  # return bottom-to-top order for humans
     return {
         "output": str(output_path),
         "width": width,

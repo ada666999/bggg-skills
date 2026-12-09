@@ -4,7 +4,7 @@
 
 - `scripts/image2psd.py` writes PSD directly. This keeps the skill independent from Photoshop, ImageMagick, Wand, and psd-tools.
 - PSD output is 8-bit RGB with raster layers, alpha channels, Unicode layer names, and a flattened composite image.
-- Layers are supplied bottom-to-top by the workflow, then written top-to-bottom in the PSD layer records.
+- Layers are supplied bottom-to-top by the workflow and written in that same order in PSD layer records. Photoshop lists them top-to-bottom in the Layers panel.
 - Layer image data is cropped to non-empty alpha bounds to keep files smaller, while saved PNG layers remain full-canvas for manual reuse.
 
 ## From the provided `参考.md`
