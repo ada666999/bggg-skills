@@ -1,0 +1,50 @@
+# Fresh Windows and macOS machines: install bggg-creator-image2psd the way a new user would,
+# then run the tests, a real prep -> build on a drawn poster, and the no-Node fallback.
+name: image2psd on clean Mac and Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ["bggg-creator-image2psd/**", ".github/workflows/image2psd-check.yml"]
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Private data folder
+        run: echo "BGGG_HOME=$RUNNER_TEMP/bggg" >> "$GITHUB_ENV"
+      - name: Install like a new user (timed)
+        run: time python bggg-creator-image2psd/install.py --setup --to "$RUNNER_TEMP/agent/skills"
+      - name: Self check (real OCR, subject mask, fonts, PSD)
+        run: time python bggg-creator-image2psd/scripts/run.py selfcheck.py
+      - name: Self check again (warm start)
+        run: time python bggg-creator-image2psd/scripts/run.py selfcheck.py
+      - name: Tests
+        run: |
+          PY="$BGGG_HOME/venv/bin/python"; [ -f "$PY" ] || PY="$BGGG_HOME/venv/Scripts/python.exe"
+          "$PY" -m pip install -q psd-tools
+          cd bggg-creator-image2psd && "$PY" -m unittest discover -s evals -p "test_*.py" -v
+      - name: Computer without Node gets a portable Node
+        run: |
+          python -c "
+          import shutil, subprocess, sys
+          sys.path.insert(0, 'bggg-creator-image2psd/scripts')
+          real = shutil.which
+          shutil.which = lambda name, *a, **k: None if name == 'node' else real(name, *a, **k)
+          import run
+          assert run.ensure_node(), 'portable node download failed'
+          print(subprocess.run([str(run.portable_node()), '--version'], capture_output=True, text=True).stdout)
+          "
+      - name: Agent folders were linked
+        run: ls -la "$RUNNER_TEMP/agent/skills"
