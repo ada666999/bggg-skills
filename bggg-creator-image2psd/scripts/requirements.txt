@@ -1,9 +1,7 @@
 Pillow>=10
 numpy>=1.24
 fonttools>=4
-
-# Optional, used for stronger light-subject background preservation.
 opencv-python>=4.6
 
-# Optional, used by split-colors --method kmeans when available.
-scikit-learn>=1.2
+# Optional: `pip install scikit-learn` makes split-colors --method kmeans faster.
+# Windows/Linux OCR and subject masks pull requirements-onnx.txt on first use.

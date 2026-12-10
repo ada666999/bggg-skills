@@ -2,61 +2,60 @@
 
 [中文](./README.md) | English
 
-`bggg-creator-image2psd` is a Codex skill for turning one or more raster images into a layered PSD. It is designed for image-to-PSD workflows such as poster decomposition, product-scene cutouts, AI-generated element assembly, white-background removal, color-cluster splitting, and Photoshop-ready layer export.
+`bggg-creator-image2psd` is an agent skill for turning one or more raster images into a layered PSD: poster decomposition, product-scene cutouts, AI-generated element assembly, white-background removal, color-cluster splitting, and Photoshop-ready layer export.
 
-The bundled PSD writer is pure Python and does not require Photoshop, ImageMagick, Wand, or `psd-tools`.
+It works in any agent that can run commands and look at images (Claude Code, Codex, Gemini CLI / Antigravity, Trae, Qoder, Cursor, Windsurf, Kiro, Grok, ...) on macOS, Windows and Linux. The bundled PSD writer is pure Python and does not require Photoshop, ImageMagick, Wand, or `psd-tools`.
 
 ## What It Does
 
-- Assemble multiple image or editable type layers into one PSD.
-- Preserve layer names and alpha channels.
-- Export a flattened PNG preview.
-- Export full-canvas transparent PNG layers for manual Photoshop stacking at `(0, 0)`.
-- Split a flat image into color-cluster raster layers.
-- Create a per-task `projects/YYYYMMDD_slug/` folder for source files, intermediate images, PSD output, previews, and diagnostics.
-- In Codex, pair naturally with the `imagegen` skill for generating, editing, or rebuilding image elements before PSD assembly.
+- One flat poster to a layered PSD: the background is rebuilt, the subject cut out, cards / pills / panels become shape layers, big flat letters and line art get their own layers, and text becomes native Photoshop type (installed fonts, size and color matched), grouped by section. About 3 minutes per poster from image to delivery.
+- Assemble multiple images or editable type layers into one PSD with names, alpha, a flattened preview and full-canvas PNG layers.
+- Split a flat image into color-cluster layers.
+- Keep every run in `projects/YYYYMMDD_slug/`.
 
 ## Install
 
-Copy this folder into your Codex skills directory:
-
-```bash
-mkdir -p ~/.codex/skills
-cp -R bggg-creator-image2psd ~/.codex/skills/
-```
-
-Or clone the whole `bggg-skills` repository and copy/symlink the skill:
+Clone, then run the installer. It links the skill into the skills folder of every agent installed on this computer (and writes a bridge file for Grok):
 
 ```bash
 git clone https://github.com/binggandata/bggg-skills.git
-mkdir -p ~/.codex/skills
-ln -s "$PWD/bggg-skills/bggg-creator-image2psd" ~/.codex/skills/bggg-creator-image2psd
+python3 bggg-skills/bggg-creator-image2psd/install.py --setup
 ```
 
-Install runtime dependencies:
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/binggandata/bggg-skills.git
+py -3 bggg-skills\bggg-creator-image2psd\install.py --setup
+```
+
+- `--setup` installs the dependencies right away: Python packages into a private environment (`~/.local/share/bggg-skills` on macOS/Linux, `%LOCALAPPDATA%\bggg-skills` on Windows). Without it, the first run installs them. The ag-psd writer for type layers is bundled in `scripts/vendor/`, no npm needed.
+- `--list` shows the targets, `--all` also covers every other `~/.<agent>/skills` folder in your home, `--to DIR` adds any folder, `--remove` undoes it.
+- On Windows, if symlinks are not allowed the installer uses a directory junction, and copies the folder as a last resort.
+- Disk use: about 130 MB on macOS (the Python environment; OCR and masks come from the system); about 430 MB on Windows/Linux, adding the OCR runtime (135 MB) and the subject model (170 MB), downloaded on first use.
+- Needs Python 3.9+. Native type layers use Node.js; without it on PATH, the official Node binary is downloaded once (about 25 MB, 120 MB on disk), and only if that fails is text exported as pixels.
+- After installing, run the self check: `python3 scripts/run.py selfcheck.py` (Windows: `py -3 scripts\run.py selfcheck.py`). It draws a small poster, runs OCR, subject mask and PSD export, and reports timings and problems.
+- Text recognition and subject masks: Apple Vision on macOS; on Windows/Linux RapidOCR is installed on first use and the ISNet model (178 MB) is downloaded, with mirror fallbacks.
+
+## Using It From An Agent
+
+Ask your agent:
+
+```text
+Use bggg-creator-image2psd to turn this poster into a layered PSD with editable text.
+```
+
+The agent follows the fast path in SKILL.md: `prep` (OCR, subject mask, a gridded overview and a draft spec) → edit the spec → `build` (PSD, preview, check sheet) → fix what the check sheet shows → deliver.
 
 ```bash
-python3 -m pip install -r ~/.codex/skills/bggg-creator-image2psd/scripts/requirements.txt
+python3 scripts/run.py prep poster.png                          # Windows: py -3 scripts\run.py ...
+python3 scripts/run.py build projects/20261210_poster/spec.json
+python3 scripts/run.py photoshop projects/20261210_poster/output.psd   # optional: open in Photoshop and list layers
 ```
 
-Required dependencies are `Pillow` and `numpy`. `opencv-python` improves subject masks and light foreground preservation. `scikit-learn` improves `split-colors --method kmeans`.
+Several images at once: `run.py prep a.png b.png …` and `run.py build p1/spec.json p2/spec.json …` run them side by side.
 
-## Quick Start In Codex
-
-Ask Codex something like:
-
-```text
-Use bggg-creator-image2psd to turn this image into a PSD.
-Keep element positions unchanged, split the main objects and text into separate layers,
-and put all process images under the skill project's projects folder.
-```
-
-For Codex image generation workflows:
-
-```text
-Use imagegen to generate separate background, subject, title, and decoration images,
-then use bggg-creator-image2psd to assemble them into a PSD.
-```
+To generate elements first, let the agent use its own image generation (for example Codex imagegen), then assemble them with `assemble`.
 
 ## Command-Line Usage
 
@@ -70,14 +69,14 @@ python3 bggg-creator-image2psd/scripts/init_project.py lifestyle_product \
 Assemble layers from a manifest:
 
 ```bash
-python3 bggg-creator-image2psd/scripts/image2psd.py assemble \
+python3 bggg-creator-image2psd/scripts/run.py assemble \
   --manifest bggg-creator-image2psd/projects/20260503_lifestyle_product/manifest.json
 ```
 
 Assemble positional images directly:
 
 ```bash
-python3 bggg-creator-image2psd/scripts/image2psd.py assemble bg.png logo.png title.png \
+python3 bggg-creator-image2psd/scripts/run.py assemble bg.png logo.png title.png \
   --first-is-background \
   --names "Background,Logo,Title" \
   --output output.psd \
@@ -87,7 +86,7 @@ python3 bggg-creator-image2psd/scripts/image2psd.py assemble bg.png logo.png tit
 Split one flat image into color layers:
 
 ```bash
-python3 bggg-creator-image2psd/scripts/image2psd.py split-colors poster.png \
+python3 bggg-creator-image2psd/scripts/run.py split-colors poster.png \
   --output poster-color-layers.psd \
   --num-colors 10 \
   --ignore-color white \
@@ -165,7 +164,7 @@ Generated project outputs are ignored by Git by default. Keep only `.gitkeep` in
 
 ## Notes
 
-- Manifest text layers are native PSD type layers with local font fallback. Run `npm ci --prefix scripts --ignore-scripts` to install the type writer.
+- Manifest text layers are native PSD type layers with local font fallback. The type writer (ag-psd) is bundled in `scripts/vendor/`; only Node.js is needed.
 - Semantic decomposition from a single flat image is inherently approximate. For exact editability, generate or provide separate source elements whenever possible.
 - If a user asks to preserve exact relative position, use full-canvas transparent PNG layers so Photoshop can stack every layer at `(0, 0)`.
 

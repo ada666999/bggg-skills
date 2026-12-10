@@ -2,220 +2,122 @@
 name: bggg-creator-image2psd
 description: >
   把一张或多张图片整理成 PSD 图层文件的创作与转换 skill。当用户需要 image2psd、图片转 PSD、
-  多张图片拼成 PSD、海报/设计稿拆成多个图层、白底转透明、颜色聚类拆层、把 Codex/AI 生图结果拆成元素图再合成 PSD、
+  多张图片拼成 PSD、海报/设计稿拆成多个图层、白底转透明、颜色聚类拆层、把 AI 生图结果拆成元素图再合成 PSD、
   或希望输出 layered PSD、可修改文字的 Photoshop 原生文字图层或分层文件时，应该使用此 skill。
-  在 Codex 中使用时，默认结合 imagegen skill：先用 Codex 视觉/生图能力理解、补齐或重建元素，再用本 skill 的脚本落地 PSD。
+  任何能跑命令、能看图的 Agent 都能用（Claude Code、Codex、Gemini/Antigravity、Trae、Cursor 等），
+  macOS / Windows / Linux 通用；单张海报拆层走快速流程，目标 3 分钟内交付。
 ---
 
 # BGGG Creator Image2PSD
 
-用这个 skill 把图片资产和可修改的文案组织成 PSD 图层。核心脚本是 `scripts/image2psd.py`，它不依赖 Photoshop 或 ImageMagick，能独立写出带图层名、透明通道和合成预览的 PSD。
+把平面图拆成可编辑的分层 PSD：背景补齐、主体抠出、卡片/胶囊等形状独立、大字和线稿单独成层、文字变成 Photoshop 原生文字层（真字体、可改字），并按版块放进图层组。也能把多张素材按 manifest 组装成 PSD。不依赖 Photoshop。
 
-## Codex 适配默认策略
+## 怎么运行
 
-在 Codex 里处理图片转 PSD 时，默认配合 `imagegen` skill 的能力：
+所有命令都经由 `scripts/run.py` 启动，它会自己准备环境（第一次约 1 分钟，之后秒开）：
 
-- 先用 Codex 的视觉理解能力判断图层结构、主体/背景/文字/装饰的边界、以及哪些区域需要重建背景。
-- 如果用户要求从描述生成、补齐缺失元素，或原图没有足够素材可还原背景，可用 `imagegen` 生成项目内资产，再交给本 skill 组装 PSD。补背景先按下文判断遮挡面积和底材纹理。
-- 如果用户明确要求“不改变相对位置”“直接在 Photoshop 拼接”，优先保留原图像素：每个图像元素输出为同尺寸全画布透明 PNG，只改变 alpha，不重绘内容。只有背景擦除/补洞可使用 inpaint 或 imagegen 辅助。
-- 不要把 imagegen 的默认输出留在 `$CODEX_HOME`。项目要用的图片必须复制到本 skill 的项目目录。
+- macOS / Linux：`python3 <skill>/scripts/run.py <命令>`
+- Windows：`py -3 <skill>\scripts\run.py <命令>`（没有 `py` 就用 `python`）
 
-## 项目目录约定
+`<skill>` 是本 SKILL.md 所在文件夹。需要 Python 3.9+。原生文字层用 Node.js 写，电脑上没有时 run.py 会自动下载官方 Node；下载失败才退回像素文字。新电脑上第一次用，先跑 `run.py selfcheck.py` 自检。文字识别和抠图：macOS 用系统自带的 Vision，Windows/Linux 第一次用时自动装 RapidOCR 并下载抠图模型（178 MB）。可以提前跑 `setup` 一次装好。
 
-每次处理图片都创建独立项目目录，放在本 skill 文件夹下：
+## 单张海报快速流程（目标 3 分钟）
 
-```text
-bggg-creator-image2psd/
-└── projects/
-    └── YYYYMMDD_slug/
-        ├── original_reference.png
-        ├── manifest.json
-        ├── layer_sources/
-        ├── psd_full_canvas_layers/
-        ├── output.psd
-        ├── output.preview.png
-        ├── psd_full_canvas_layers.zip
-        └── process_notes.md
-```
+时间都花在看图和写 spec 上，脚本本身只要十几秒。**不要读脚本源码，不要自己写 Python 拆图，不要逐个放大元素**：看一次 overview，写一次 spec，看一次 check，最多返修一轮。
 
-命名规则：
+1. **prep**：`run.py prep 原图.png`（约 3 秒）。在 `projects/YYYYMMDD_名字/` 下生成：
+   - `overview.jpg`：原图加 50 px 坐标网格、带编号的文字识别框（绿色）、主体轮廓（品红）。
+   - `spec.json`：草稿，已经列好 背景 / 主体 / 每行文字。
+   - `ocr.json`：识别到的文字和坐标。
+2. **看 overview.jpg 一次，改 spec.json**。图层按从底到顶排列，每层写 `group` 归入图层组（`"场景01/标签"` 表示子组）：
+   - 改错字。删掉误识别的行。漏识别的文字按网格补一个框。识别把两段（如编号和标签）连成一行时，拆成两层。
+   - 加形状层：卡片、胶囊标签、色块。框给大概就行，会自动吸附到真实边缘，并自动判断圆角。
+   - 判断前后关系。被主体挡住的文字和图形排在主体下面，压在主体上面的排在上面。
+3. **build**：`run.py build projects/…/spec.json`（约 10 秒）。它会：
+   - 补背景，按层抠图。
+   - 自动匹配字体、字号和颜色，并统一同级文字的字体。
+   - 写 `output.psd` 和 `output.preview.png`。
+   - 出 `check.jpg`（原图 / 结果 / 差异 / 纯背景 + 每行文字原图与结果对照）。
+   - 回读 PSD 列出图层树。
+4. **看 check.jpg 一次**：
+   - 差异图大面积发亮的地方返修。
+   - 纯背景里还有残影的地方，补对应的层或扩大框。
+   - 文字对照里字重、字宽不对的，给那一行加 `weight` 或 `font`，然后重跑 build（几秒）。
+   - `warnings` 里的提示逐条看。
+5. **交付**：把 `output.psd`（和预览）复制到用户要的位置，重新打开交付的 PSD 文件验收：
+   - 用户指定的软件优先（例如 PhotoCraft），看图层面板顺序、关键交叠处和小字；用户说跳过软件验证就跳过。
+   - 装了 Photoshop 时可以跑 `run.py photoshop output.psd`（macOS / Windows），它用 Photoshop 打开并列出图层。
+   - 都没有时，build 输出的 `tree` 就是从 PSD 文件回读的真实图层结构。合成预览在图层倒置时也可能是对的，不能单独当验收。
 
-- `YYYYMMDD_slug` 使用当前日期和简短英文/拼音任务名，例如 `20260503_lifestyle_product`.
-- `original_reference.png` 是本次处理的源图副本。
-- `layer_sources/` 保存用于组装的透明图层源。
-- `psd_full_canvas_layers/` 保存 Photoshop 可直接按原位叠放的全画布 PNG 图层。
-- `process_notes.md` 记录图层划分、是否使用 imagegen、验证结果和已知限制。
+### 多张图一起做（例如 10 张）
 
-## 可编辑文字
+1. 一条命令 prep 全部：`run.py prep a.png b.png c.png …`，会并行跑，10 张约 10 秒，输出每张的项目目录。
+2. 逐张看 overview.jpg、写 spec.json。主要耗时在这一步，每张约 1–1.5 分钟。同一套模板的系列图：第一张写好后，复制它的 spec，只改字和坐标，后面每张 20–40 秒。
+3. 一条命令 build 全部：`run.py build p1/spec.json p2/spec.json …`，会并行跑，10 张约 30–40 秒。
+4. 逐张看 check.jpg，只返修差异图明显发亮的几张，返修时只重跑那一张的 build。
+5. Photoshop 抽 1–2 张打开验收，其余看 build 回读的图层树。
 
-从平面图识别出的标题、正文、数字及可辨认的包装字，默认使用原生 T 图层。对照原图校正文案并清除底层原字。优先匹配本机已安装的原字体，未知或缺字时自动使用覆盖该行的本机字体。保持文字的原位、颜色及遮挡关系。使用 [文字识别、字体回退与导出说明](references/editable-type.md) 生成并验证。
+能开子代理的 Agent（Claude Code、Codex 等）可以把第 2、4 步分给 3–5 个子代理，每个负责几张。
 
-## 快速制作与图层验收
+**质量和速度的平衡点**：每张看一次 overview、看一次 check，最多返修一轮。第二轮通常只改善几个像素，不值得多花一倍时间。字体不对时直接写 `font` 或 `weight`，别反复试。
 
-- 对已有原图、主体边界清楚的单张海报，以 2–3 分钟为制作目标。沿用原始尺寸和位置，从原图提取商品和图形，将可辨认的文字排成原生文字层。复用已有蒙版和图层素材，仅补绘移开前景后露出的缺失背景。遇到细发丝、半透明边缘或复杂遮挡，优先保住细节，说明额外耗时。
-- 先在原图上找交叠处，按实际遮挡关系把 manifest 从底到顶排列。例如台面在接触阴影下面，阴影在商品下面，挡住商品的花瓣在商品上面。若原图有文字被主体遮住，文字也要放在主体下面。
-- 导出后重新打开交付的 **PSD 文件**。优先用 PhotoCraft；用户指定软件时用指定软件。核对图层面板从上到下与 manifest 相反，放大检查关键交叠处、商品边缘和小字，并与原图对照。有背景补绘时，单独显示底图检查纹理、光照连续性以及主体、文字和轮廓残影，再恢复全部图层。用户要求跳过软件验证时尊重其选择。合成预览可能在图层倒置时仍然正确。
-- 发现顺序错误时复用素材修正导出，重新打开新文件并通过同一检查；发现画面有误时只返修对应图层。交付说明写明实际使用的软件和检查结果。无法使用图层编辑器时，用独立 PSD 读取器检查真实图层和合成效果，并注明软件内验收尚未完成。
+### spec.json 图层种类
 
-## 分类文件夹与产品边缘
+坐标一律是原图像素，`box` 为 `[左, 上, 右, 下]`。
 
-- 拆海报时先根据可移动的对象和版块分类，再给每个素材的 manifest 条目填写 `group`。例如瓶身用 `["护手霜产品"]`，瓶身小字用 `["护手霜产品", "包装文字"]`。导出器自动创建可折叠的 PSD 图层组。整个售后卡片的图标和文字放在同一子组，便于一起移动或隐藏。需要 Node 依赖时在 skill 目录执行 `npm ci --prefix scripts --ignore-scripts`。
-- 从底到顶编排，每组的图层尽量连续。若同组名称被有遮挡关系的另一层隔开，按原堆叠顺序创建第二个同名文件夹。旧清单省略 `group` 时沿用平铺导出。
-- 产品边缘沿原图的真实轮廓修整。对软管等光滑包装，可沿边缘取控制点并平滑长边，封边、瓶肩、盖口等转折单独保留。制作抗锯齿透明蒙版，用轮廓内侧的同材质颜色消除背景染边。遮在瓶底的草叶单独放到前景，露出后需要的瓶盖表面用相邻干净部位补齐。
-- 导出后单独显示瓶身，在深灰和近白两种底色上查看顶部、两侧和底部。再显示包装文字与前景，核对遮挡。单独显示背景时检查原文案整行，包括行间、标点和字外的浅色光晕。可以从 PSD 回读图层合成这些检查视图。
+| kind | 用途 | 常用字段 |
+|---|---|---|
+| `background` | 最底的纸面/底色；被上面各层盖住的地方自动补齐 | `fill`: `smooth`（默认，平滑渐变）/ `inpaint`（有纹理）/ `#hex` |
+| `color` | 纯色大字、线稿、装饰线、笔刷字、手写字（单一墨色画在底上的东西） | `area`: 一个或多个框；`ink`: `auto`（干净纸面上的单色字/线稿）/ `dark` / `light`（彩色或多色底上的深色、浅色字迹）/ `#hex` |
+| `shape` | 卡片、胶囊标签、色块、底框 | `box`；`radius`: `auto` / 数字 / `capsule`；`form`: `ellipse`；`fill`: `ring`（默认）/ `inpaint` |
+| `photo` | 卡片里的照片、截图 | `box`；`radius`；洞用照片自身像素补 |
+| `subject` | 人物、商品等主体（prep 自动出蒙版） | `mask`；可加 `box` 只保留框内部分 |
+| `pixels` | 原样保留的一块像素（文字跨色块变色、复杂图标） | `box`；`snap: false` 默认 |
+| `text` | 原生文字层，一层一行 | `text`、`box`；可选 `font`（字体名/文件/`sans`/`serif`/`condensed`/`black`/`geometric`）、`weight`（`regular`/`medium`/`bold`/`black`）、`color`、`tone`（`dark`/`light`，深字还是浅字）、`exact`（用框本身当字框） |
 
-## 快速重建底图
+形状、照片默认 `snap: true`（14 px 内吸附边缘），给数字可改范围，`false` 关闭。
 
-- 渐变天空或浅色纸面上出现文字残影时，取整行上下无字的窄带，按位置插值重建整段亮度和色调，过渡到原图。纯纸面也可以从同一版块的无字边距取样，延续原有纸纹。检查取样带没有相邻行的笔画。花田等复杂纹理使用同景深的干净素材补绘，沿自然纹理融合。
-- 小孔洞、纯色或平滑渐变区域可局部 inpaint。主体遮挡范围大，且背景有亚麻、木纹等连续纹理时，优先从原图同一材质的干净区域取样。沿原纹理方向延续细节，参照邻近区域补齐大尺度明暗、布边和褶皱。缩小后补洞再放大的做法只适用于平滑底色。
-- 合并前景、文案和需要移除的投影蒙版，覆盖轮廓外的色边与残影。保留其余干净原图，在修补区边缘羽化衔接。底图保留场景光照，跟随商品的接触阴影放在商品下方的独立层或随商品移动的层里。
-- 快速返修时复用原来的抠图、文字、蒙版和图层顺序，集中修底图与衔接处。缩小看底图整体有无主体轮廓，必要时按原尺寸检查纹理断层和涂抹块；恢复所有图层后再看合成效果。纹理样本不足、场景结构复杂时，可用 imagegen 补底，并如实说明耗时和近似还原区域。
+### 常见判断
 
-修复工具依赖 OpenCV、NumPy 和 Pillow。对已裁到目标区域的平滑背景，可执行 `python scripts/repair_layers.py clear-bands sky.png clean.png --band 140 200`。纵坐标从零起算，结束行不包含在内。操作覆盖裁片整行，上下各需六行无字、同材质像素；复杂花纹按上文取样补绘。对已有精确轮廓的透明产品 PNG，可执行 `python scripts/repair_layers.py defringe product.png clean-product.png --depth 3`，保留原透明度并从内侧修边色。两种操作均另存 PNG。
+- **人物后面的超大字**：用 `color` 层，排在 `subject` 下面，`area` 圈住字母范围。字母被人挡住的部分留空。
+- **文字跨过色块、颜色变了**（如红字压到红条上变白）：用一个 `pixels` 层保留原样，单个文字层表现不了。
+- **数字在圆圈里、底色混杂**：`tone: "dark"`，框收紧到圆圈内。
+- **白框压在白纸上**：那条边看不见，吸附会保留你给的坐标（输出 `as_given`），不影响画面。
+- **笔刷书法标题、倾斜手写字、贴纸字**：字体对不上，用 `color` 层保留原字形（可整体移动、不能改字），`ink` 写 `dark` 或 `light`；底色是多种颜色时不要用 `auto`。
+- **线稿花草**：`color` 层圈住所在区域；多种颜色（如黄色花心）再加一个 `color` 层指定 `ink`。
+- 主体蒙版吃进了旁边的大字：给 `subject` 加 `box`；主体漏了细线（耳机线），可以单独加一个 `pixels` 或说明限制。
 
-## 工作流
+## 多张素材组装 / 颜色拆层
 
-1. 判断任务类型：
-   - 多张元素图已经存在：复制到项目目录，用 `assemble`，按图层顺序写 manifest。
-   - 只有一张平面图且要保留相对位置：做语义/区域拆层，每层保持原图同尺寸；需要补底时按「快速重建底图」处理被遮挡区域。
-   - 只有一张平面图且只要粗拆：用 `split-colors` 按颜色聚类拆层，并说明它不是语义对象拆层。
-   - 用户要从描述生成 PSD：先用 Codex imagegen 分别生成背景、主体、文字/装饰等项目资产，再用 `assemble` 合成 PSD。
-2. 创建 `projects/YYYYMMDD_slug/`，把源图和所有输出放进去。默认用脚本初始化：
-
-   ```bash
-   python3 bggg-creator-image2psd/scripts/init_project.py lifestyle_product \
-     --source 用户附件.png \
-     --date 20260503
-   ```
-
-   如果使用了 imagegen，先把 `$CODEX_HOME` 下的生成结果复制到该项目的 `imagegen_assets/`，再进入拆层或合成流程。
-3. 确定画布尺寸。优先沿用源图尺寸；海报类任务需要明确宽高。
-4. 处理透明：
-   - 背景层用 `remove_background: none`。
-   - Logo、文字、装饰图常用 `remove_background: white`。
-   - 白帆、白色产品、浅色主体这类容易被白底吞掉的元素用 `remove_background: white-preserve`。
-   - 非白色纯底用 `corner` 或 `color`。
-5. 运行脚本输出 PSD、预览 PNG、可选的单层 PNG 目录/zip。
-6. 按上面的图层验收步骤检查最终 PSD。
-7. 写 `process_notes.md`，记录图层、路径、验证和限制。
-
-## 常用命令
-
-从 manifest 合成：
+已有元素图时，用 manifest 组装（图层从底到顶，`group` 建图层组，文字层可写 `ink_box` 精确落位）：
 
 ```bash
-python3 bggg-creator-image2psd/scripts/image2psd.py assemble \
-  --manifest work/manifest.json \
-  --output work/output.psd \
-  --preview work/output.preview.png \
-  --save-layers work/layers \
-  --zip-layers work/layers.zip
+python3 scripts/run.py assemble --manifest work/manifest.json --output work/output.psd --preview work/output.preview.png
+python3 scripts/run.py assemble bg.png title.png logo.png --first-is-background --names "Background,Title,Logo" --output out.psd
+python3 scripts/run.py split-colors poster.png --output poster-colors.psd --num-colors 10 --ignore-color white
 ```
 
-直接把多张图合成，第一张为背景：
+图层字段：`file`、`name`、`group`、`x`/`y`、`fit`（`none`/`contain`/`cover`/`stretch`）、`remove_background`（`none`/`white`/`white-preserve`/`corner`/`color`）、`opacity`；文字层 `type: "text"`、`text`、`font_size`、`font`/`font_path`、`color`、`ink_box: [x, y, w, h]`。
 
-```bash
-python3 bggg-creator-image2psd/scripts/image2psd.py assemble bg.png title.png logo.png \
-  --first-is-background \
-  --names "Background,Title,Logo" \
-  --output output.psd \
-  --save-layers layers
-```
+需要先生成元素再组装时，用当前 Agent 的生图能力（如 Codex 的 imagegen）分别出背景、主体、装饰，复制进项目目录再组装。生图结果不要留在 Agent 自己的缓存目录。
 
-把单张平面图按颜色拆成 PSD 图层：
+## 项目目录
 
-```bash
-python3 bggg-creator-image2psd/scripts/image2psd.py split-colors poster.png \
-  --output poster-color-layers.psd \
-  --num-colors 10 \
-  --ignore-color white \
-  --save-layers poster-color-layers
-```
+每次任务一个文件夹：`projects/YYYYMMDD_slug/`，里面有 `original_reference.png`、`overview.jpg`、`spec.json`、`manifest.json`、`output.psd`、`output.preview.png`、`check.jpg`。build 写完 PSD 会删掉中间图层图（改 spec 重跑会重新生成）；要单独的全画布透明 PNG 和 zip 时加 `--layers-zip`。交付给用户的 PSD 复制到用户指定的位置。
 
-## Manifest 格式
+## 质量规则
 
-用 manifest 管理复杂 PSD。图层数组按从底到顶排列。
-
-```json
-{
-  "canvas": {
-    "width": 1122,
-    "height": 1402,
-    "composite_background": "#ffffff"
-  },
-  "output": "poster.psd",
-  "preview": "poster.preview.png",
-  "save_layers_dir": "layers",
-  "layers": [
-    {
-      "name": "Background",
-      "file": "assets/background.png",
-      "fit": "cover",
-      "remove_background": "none"
-    },
-    {
-      "name": "Ship and Waves",
-      "file": "assets/ship.png",
-      "remove_background": "white-preserve"
-    },
-    {
-      "name": "Title",
-      "type": "text",
-      "text": "AI Commerce Summit",
-      "x": 80,
-      "y": 120,
-      "font_size": 72,
-      "color": "#41270d",
-      "max_width": 900
-    }
-  ]
-}
-```
-
-图层字段要点：
-
-- `file`/`path`/`src`: 图片路径，manifest 相对路径从 manifest 所在目录解析。
-- `type: "text"`: 输出可编辑 PSD 文字层，保留字号、颜色、字体和文字内容。
-- `x`, `y`: 图片或文字层左上角偏移。
-- `fit`: `none`、`contain`、`cover`、`stretch`。
-- `remove_background`: `none`、`white`、`white-preserve`、`corner`、`color`。
-- `opacity`: 0 到 1。
-
-## 生图到 PSD
-
-在 Codex 中，默认把 imagegen 当成补强工具，而不是唯一处理方式。把设计拆成独立元素来生成或编辑，而不是只生成一张完整海报：
-
-- 背景：完整画布，通常不去底。
-- 主体/产品/人物/船/道具：白底或透明背景，合成时用 `white` 或 `white-preserve` 去底。
-- Logo、标题、日程、装饰：尽量单独生成或用 manifest 的 text 层重建。
-- 每个元素的提示词要包含画布尺寸、视角、边缘干净、不要阴影污染背景等约束。
-
-如果生图只得到一张完整图，先用 `split-colors` 做可编辑性最低限度拆层，再按用户需求补生关键元素。
-
-## 单图语义拆层经验
-
-复盘成功案例后，单张图转 PSD 优先采用这个顺序：
-
-1. 复制源图到项目目录，保持原始尺寸。
-2. 先列出图层清单，按“背景/主体/装饰/文字/阴影或光效”分组。
-3. 每个可移动对象输出全画布透明 PNG，位置不裁切，便于 Photoshop 直接叠放。
-4. 按「快速重建底图」补齐移开前景后露出的区域。
-5. 预览图与原图做像素差异或肉眼对比；发现文字/主体边缘被裁时，优先扩大 mask 框而不是移动图层。
-6. 如果源图没有本地文件，先要求用户提供源文件路径；不要用 imagegen 重绘图冒充原始拆层。
+- 保持原尺寸和原位置，主体与图形取自原图像素，只补被挡住的背景。细发丝、半透明边缘、复杂遮挡优先保细节，并说明额外耗时。
+- 图层顺序按真实遮挡：台面在接触阴影下面，阴影在商品下面，挡住商品的花瓣在商品上面，被主体遮住的文字在主体下面。
+- 文字默认做原生文字层，对照原图校正文案，原字从底层清掉。优先本机已有的相近字体，缺字自动换能显示这行的字体。详见 [editable-type](references/editable-type.md)。
+- 按可移动的对象和版块分组：一个卡片的底、照片、标签、文字放同一组，标签再分子组。
+- 底图有平滑渐变时自动补齐。有亚麻、木纹等连续纹理且被遮挡面积大时，`fill: "inpaint"` 只适合小洞；大面积补底需要从同材质干净区域取样，必要时用生图补，并如实说明近似还原的区域。
+- 商品边缘沿原图真实轮廓：光滑包装的长边可以平滑，封边、瓶肩、盖口等转折保留；去掉背景染边后在深灰和近白两种底上各看一次。
+- 已有透明产品图修边：`run.py repair_layers.py defringe product.png clean.png --depth 3`。平滑底色裁片去字：`run.py repair_layers.py clear-bands sky.png clean.png --band 140 200`。
+- 没有源图文件时先向用户要，不要用生图重画一张冒充原图拆层。
+- 交付说明写清：PSD 路径、预览路径、图层数和主要图层组、实际验收方式（Photoshop / PSD 回读）、已知限制。
 
 ## 何时读参考
 
-- 修改核心脚本前，读 `references/implementation-notes.md`。
-- 需要追溯外部项目启发时，读 `references/source-projects.md`。
-- 不要把 `reference/` 下克隆的外部仓库作为运行依赖；它们只是开发参考。
-
-## 输出要求
-
-交付时至少说明：
-
-- PSD 路径。
-- 预览 PNG 路径。
-- 图层数量和主要图层名。
-- 是否生成了单层 PNG/zip。
-- 项目目录路径。
-- 实际验证软件、已核对的遮挡关系，以及仍待确认的部分。
+- 改核心脚本前读 `references/implementation-notes.md`。
+- 追溯外部项目来源读 `references/source-projects.md`。

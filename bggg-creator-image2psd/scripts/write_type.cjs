@@ -1,6 +1,6 @@
 // Attach Photoshop Type Tool descriptors to the exporter's matching pixel caches.
 const fs = require('node:fs');
-const { initializeCanvas, readPsd, writePsdBuffer } = require('ag-psd');
+const { initializeCanvas, readPsd, writePsdBuffer } = require('./vendor/ag-psd.js');
 
 initializeCanvas(() => { throw Error('Unexpected canvas allocation'); },
   (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }));

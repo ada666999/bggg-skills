@@ -1,0 +1,12 @@
+# OCR (RapidOCR, PP-OCR models ship inside the wheel) and ISNet subject masks.
+# Installed automatically on Windows/Linux, or on macOS with --backend onnx.
+# rapidocr itself is installed with --no-deps so it does not add opencv-python-headless next to opencv-python.
+onnxruntime>=1.18
+pyclipper>=1.2.0
+Shapely>=1.7.1,!=2.0.4
+PyYAML
+six
+tqdm
+omegaconf!=2.2.1
+requests
+colorlog

@@ -13,6 +13,7 @@ import argparse
 import json
 import math
 import re
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -723,7 +724,14 @@ def command_assemble(args: argparse.Namespace) -> None:
         save_layers_dir = Path(args.save_layers).expanduser().resolve() if args.save_layers else None
         zip_layers_path = Path(args.zip_layers).expanduser().resolve() if args.zip_layers else None
 
-    if any(layer.type_data or layer.group for layer in layers):
+    node = shutil.which("node")
+    helper_ready = bool(node) and (Path(__file__).with_name("vendor") / "ag-psd.js").is_file()
+    needs_helper = any(layer.type_data or layer.group for layer in layers)
+    if needs_helper and not helper_ready:
+        summary = write_psd(output, layers, composite_bg)
+        summary["warning"] = ("Node.js is missing: text was exported as pixel layers and folders were skipped. "
+                              "Install Node.js 18+ (https://nodejs.org) and export again.")
+    elif needs_helper:
         output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
             raster = Path(tmp) / "cache.psd"
@@ -733,8 +741,8 @@ def command_assemble(args: argparse.Namespace) -> None:
                 {"name": l.name, "text": l.type_data, "opacity": l.opacity, "group": l.group}
                 for l in layers if alpha_bbox(l.image)
             ]
-            subprocess.run(["node", str(Path(__file__).with_name("write_type.cjs")), str(raster), str(native)],
-                           input=json.dumps(descriptors), text=True, check=True)
+            subprocess.run([node, str(Path(__file__).with_name("write_type.cjs")), str(raster), str(native)],
+                           input=json.dumps(descriptors), text=True, encoding="utf-8", check=True)
             native.replace(output)
             summary.update(output=str(output), bytes=output.stat().st_size,
                            text_layer_count=sum(d["text"] is not None for d in descriptors))
@@ -912,6 +920,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # Chinese layer names on Windows GBK consoles
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = build_parser()
     args = parser.parse_args(argv)
     args.func(args)

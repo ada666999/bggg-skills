@@ -1,7 +1,0 @@
-{
-  "name": "bggg-image2psd-type-layers",
-  "private": true,
-  "dependencies": {
-    "ag-psd": "34.2.5"
-  }
-}

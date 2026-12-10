@@ -1,13 +1,8 @@
 # 可编辑文字
 
-在 Skill 目录内安装文字导出依赖。Python 环境需有 Pillow、NumPy 和 fonttools，文字描述由 Node.js 写入。初次运行 `npm ci --prefix scripts --ignore-scripts`。装有 Fontconfig 时，导出器可按名称查询本机字库。也可传入 `font_path` 和字体集合中的 `font_index`。
+文字描述由 Node.js 调用内置的 ag-psd（`scripts/vendor/ag-psd.js`，MIT）写入，不用 npm 安装；没有 Node 时文字退回像素层。字体按名称或角色在本机字库里查找（`scripts/fonts.py`，macOS / Windows / Linux 通用，不需要 Fontconfig），也可传入 `font_path` 和字体集合中的 `font_index`。
 
-在 macOS 上，可在项目目录缓存以下识别程序（首次编译需要 Command Line Tools）。将旋转元数据归一化后的参考图交给 Vision，输出的坐标从左上角起算。
-
-```sh
-clang -fobjc-arc -framework Foundation -framework Vision -framework ImageIO -framework CoreGraphics scripts/recognize_text.m -o "$PROJECT/recognize_text"
-"$PROJECT/recognize_text" "$PROJECT/original_reference.png" > "$PROJECT/text-regions.json"
-```
+快速流程里不用手写文字层：`run.py prep` 识别文字（macOS 用 Vision，Windows/Linux 用 RapidOCR），坐标从左上角起算，写进 `ocr.json` 和 `spec.json`；`run.py build` 按 spec 里每行的 `text` 和 `box` 找到真实字形，量出 `ink_box`，用候选字体逐个渲染比对，选出字体、字号和颜色，同级文字统一字体。下面是手写 manifest 时的格式。
 
 对照参考图校正识别结果，尤其是品牌拼写、标点和包装小字。将每行或每段排版文案写为一个 `type: "text"` 图层。先在其底图或所属商品层清除原字，再将文字插入对应深度。前景遮住后排包装时，后排文字也要位于前景之下。难以辨认的文字保留原像素并在交付中点明。
 

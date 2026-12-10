@@ -2,61 +2,60 @@
 
 中文 | [English](./README_EN.md)
 
-`bggg-creator-image2psd` 是一个 Codex skill，用来把一张或多张栅格图片整理成可编辑的分层 PSD。它适合海报拆层、产品场景拆图、AI 生图元素组装、白底转透明、颜色聚类拆层，以及“把图片拆成若干个 Photoshop 可移动图层”的工作流。
+`bggg-creator-image2psd` 是一个 Agent skill，用来把一张或多张栅格图片整理成可编辑的分层 PSD。它适合海报拆层、产品场景拆图、AI 生图元素组装、白底转透明、颜色聚类拆层，以及“把图片拆成若干个 Photoshop 可移动图层”的工作流。
 
-这个 skill 内置纯 Python PSD writer，不依赖 Photoshop、ImageMagick、Wand 或 `psd-tools`。
+任何能跑命令、能看图的 Agent 都能用（Claude Code、Codex、Gemini CLI / Antigravity、Trae、Qoder、Cursor、Windsurf、Kiro、Grok 等），macOS / Windows / Linux 通用。内置纯 Python PSD writer，不依赖 Photoshop、ImageMagick、Wand 或 `psd-tools`。
 
 ## 能做什么
 
-- 把多张图片或可编辑文字层组装成 PSD。
-- 保留图层名和透明通道。
-- 导出合成预览 PNG。
-- 导出全画布透明 PNG 图层，方便 Photoshop 直接按 `(0, 0)` 叠放。
+- 单张海报一键拆层：背景自动补齐、主体抠出、卡片/胶囊/色块独立成层、纯色大字和线稿单独成层、文字变成 Photoshop 原生文字层（自动匹配本机字体、字号、颜色），按版块放进图层组。一张海报从拿到图到交付约 3 分钟。
+- 把多张图片或可编辑文字层组装成 PSD，保留图层名和透明通道，导出合成预览 PNG 和全画布透明 PNG 图层。
 - 把单张平面图按颜色聚类拆成多个图层。
-- 每次任务自动使用 `projects/YYYYMMDD_slug/` 保存源图、过程图、PSD、预览和诊断文件。
-- 在 Codex 中默认配合 `imagegen` skill：需要生成、编辑、补齐、重建元素时，先产出项目内资产，再组装 PSD。
+- 每次任务自动使用 `projects/YYYYMMDD_slug/` 保存源图、过程图、PSD、预览和检查图。
 
 ## 安装
 
-把本目录复制到 Codex skills 目录：
-
-```bash
-mkdir -p ~/.codex/skills
-cp -R bggg-creator-image2psd ~/.codex/skills/
-```
-
-也可以克隆整个 `bggg-skills` 仓库后复制或软链接：
+克隆后运行安装脚本，它会把本 skill 链接到本机已安装的各个 Agent 的 skills 目录（Grok 写一个桥接文件）：
 
 ```bash
 git clone https://github.com/binggandata/bggg-skills.git
-mkdir -p ~/.codex/skills
-ln -s "$PWD/bggg-skills/bggg-creator-image2psd" ~/.codex/skills/bggg-creator-image2psd
+python3 bggg-skills/bggg-creator-image2psd/install.py --setup
 ```
 
-安装运行依赖：
+Windows（PowerShell）：
+
+```powershell
+git clone https://github.com/binggandata/bggg-skills.git
+py -3 bggg-skills\bggg-creator-image2psd\install.py --setup
+```
+
+- `--setup` 顺便把依赖装好：Python 包装进独立环境（macOS/Linux `~/.local/share/bggg-skills`，Windows `%LOCALAPPDATA%\bggg-skills`）。不加也行，第一次使用时会自动装。写 PSD 文字层的 ag-psd 已内置在 `scripts/vendor/`，不用 npm。
+- `--list` 只看会链接到哪里，`--all` 连同家目录下其他 `~/.<agent>/skills` 目录一起链接，`--to DIR` 指定任意目录，`--remove` 撤销。
+- Windows 不能建符号链接时自动改用目录联接（junction），再不行就复制一份。
+- 占用空间：macOS 约 130 MB（Python 环境，文字识别和抠图用系统自带的）；Windows/Linux 约 430 MB，多出来的是识别引擎 135 MB 和抠图模型 170 MB，第一次用到时才下载。
+- 需要 Python 3.9+。写原生文字层要用 Node.js：电脑上没有时会自动下载官方 Node（约 25 MB，占 120 MB），下载不了才退回像素文字。
+- 装好后跑一次自检：`python3 scripts/run.py selfcheck.py`（Windows：`py -3 scripts\run.py selfcheck.py`），它会画一张小海报走完识别、抠图、出 PSD，输出耗时和问题。
+- 文字识别和抠图：macOS 用系统 Vision；Windows/Linux 第一次用时自动安装 RapidOCR，下载 ISNet 抠图模型（178 MB，GitHub 失败时自动换国内镜像）。
+
+## 在 Agent 里使用
+
+直接对 Agent 说：
+
+```text
+用 bggg-creator-image2psd 把这张海报拆成分层 PSD，文字要能改。
+```
+
+Agent 会按 SKILL.md 的快速流程走：`prep`（识别文字、抠主体、出带坐标网格的总览图和 spec 草稿）→ 看图改 spec → `build`（出 PSD、预览、检查图）→ 看检查图返修 → 交付。
 
 ```bash
-python3 -m pip install -r ~/.codex/skills/bggg-creator-image2psd/scripts/requirements.txt
+python3 scripts/run.py prep poster.png                          # Windows: py -3 scripts\run.py ...
+python3 scripts/run.py build projects/20261210_poster/spec.json
+python3 scripts/run.py photoshop projects/20261210_poster/output.psd   # 可选：装了 Photoshop 时用它打开验收
 ```
 
-必需依赖是 `Pillow` 和 `numpy`。`opencv-python` 用于更好的主体遮罩和浅色主体保护；`scikit-learn` 可增强 `split-colors --method kmeans`。
+多张图可以一次传进去：`run.py prep a.png b.png …`、`run.py build p1/spec.json p2/spec.json …`，会自动并行。
 
-## 在 Codex 中使用
-
-可以直接这样对 Codex 说：
-
-```text
-使用 bggg-creator-image2psd 把这张图转成 PSD。
-保持元素相对位置不变，把主体、文字、背景拆成独立图层，
-所有过程图片都放到 skill 的 projects 文件夹下。
-```
-
-如果需要先生成元素再组装：
-
-```text
-先用 imagegen 生成背景、主体、标题和装饰元素，
-再用 bggg-creator-image2psd 把它们组装成 PSD。
-```
+需要先生成元素再组装时，让 Agent 用它自己的生图能力（如 Codex 的 imagegen）出背景、主体、装饰，再用 `assemble` 组装。
 
 ## 命令行用法
 
@@ -70,14 +69,14 @@ python3 bggg-creator-image2psd/scripts/init_project.py lifestyle_product \
 从 manifest 组装 PSD：
 
 ```bash
-python3 bggg-creator-image2psd/scripts/image2psd.py assemble \
+python3 bggg-creator-image2psd/scripts/run.py assemble \
   --manifest bggg-creator-image2psd/projects/20260503_lifestyle_product/manifest.json
 ```
 
 直接组装多张图片，第一张作为背景：
 
 ```bash
-python3 bggg-creator-image2psd/scripts/image2psd.py assemble bg.png logo.png title.png \
+python3 bggg-creator-image2psd/scripts/run.py assemble bg.png logo.png title.png \
   --first-is-background \
   --names "Background,Logo,Title" \
   --output output.psd \
@@ -87,7 +86,7 @@ python3 bggg-creator-image2psd/scripts/image2psd.py assemble bg.png logo.png tit
 把单张平面图按颜色拆层：
 
 ```bash
-python3 bggg-creator-image2psd/scripts/image2psd.py split-colors poster.png \
+python3 bggg-creator-image2psd/scripts/run.py split-colors poster.png \
   --output poster-color-layers.psd \
   --num-colors 10 \
   --ignore-color white \
