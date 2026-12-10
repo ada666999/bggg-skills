@@ -45,6 +45,7 @@ class Layer:
     blend_mode: str = "normal"
     opacity: float = 1.0
     type_data: dict[str, Any] | None = None
+    group: tuple[str, ...] = ()
 
 
 def fail(message: str) -> None:
@@ -669,6 +670,10 @@ def layers_from_manifest(manifest_path: Path) -> tuple[list[Layer], dict[str, An
             fail("each manifest layer must be an object")
         layer = load_layer_from_spec(raw_spec, canvas, base_dir)
         if layer is not None:
+            group = raw_spec.get("group", [])
+            if not isinstance(group, list) or not all(isinstance(name, str) and name.strip() for name in group):
+                fail(f"group on {layer.name!r} must be an array of non-empty folder names")
+            layer.group = tuple(group)
             layers.append(layer)
     if not layers:
         fail("manifest produced no visible layers")
@@ -718,21 +723,21 @@ def command_assemble(args: argparse.Namespace) -> None:
         save_layers_dir = Path(args.save_layers).expanduser().resolve() if args.save_layers else None
         zip_layers_path = Path(args.zip_layers).expanduser().resolve() if args.zip_layers else None
 
-    if any(layer.type_data for layer in layers):
+    if any(layer.type_data or layer.group for layer in layers):
         output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
             raster = Path(tmp) / "cache.psd"
             native = Path(tmp) / "type.psd"
             summary = write_psd(raster, layers, composite_bg)
             descriptors = [
-                {"name": l.name, "text": l.type_data, "opacity": l.opacity} if l.type_data else None
+                {"name": l.name, "text": l.type_data, "opacity": l.opacity, "group": l.group}
                 for l in layers if alpha_bbox(l.image)
             ]
             subprocess.run(["node", str(Path(__file__).with_name("write_type.cjs")), str(raster), str(native)],
                            input=json.dumps(descriptors), text=True, check=True)
             native.replace(output)
             summary.update(output=str(output), bytes=output.stat().st_size,
-                           text_layer_count=sum(d is not None for d in descriptors))
+                           text_layer_count=sum(d["text"] is not None for d in descriptors))
     else:
         summary = write_psd(output, layers, composite_bg)
     preview.parent.mkdir(parents=True, exist_ok=True)

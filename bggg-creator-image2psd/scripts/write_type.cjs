@@ -8,10 +8,24 @@ const [input, output] = process.argv.slice(2);
 const records = JSON.parse(fs.readFileSync(0, 'utf8'));
 const doc = readPsd(fs.readFileSync(input), { useImageData: true });
 if (records.length !== doc.children.length) throw Error('Layer count changed during type export');
-for (const [i, layer] of doc.children.entries()) {
+const flatLayers = doc.children;
+doc.children = [];
+for (const [i, layer] of flatLayers.entries()) {
   const record = records[i];
-  if (!record) continue;
   if (layer.name !== record.name) throw Error('Layer order changed during type export');
+  // Only reuse the last sibling group. Reopening an earlier group would move
+  // intervening layers and change the visible overlap.
+  let siblings = doc.children;
+  for (const name of record.group) {
+    let folder = siblings[siblings.length - 1];
+    if (!folder || !folder.children || folder.name !== name) {
+      folder = { name, children: [], opened: false, blendMode: 'pass through' };
+      siblings.push(folder);
+    }
+    siblings = folder.children;
+  }
+  siblings.push(layer);
+  if (!record.text) continue;
   layer.text = record.text;
   layer.text.index = i;
   if (record.opacity < 1) {
